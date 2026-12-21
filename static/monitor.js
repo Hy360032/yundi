@@ -88,8 +88,10 @@
     rows().forEach(row => row.querySelector('[name=enabled]').disabled = posting);
     el('tgAdd').disabled = posting || !current;
     el('tgAddCommand').disabled = posting || !current;
-    el('tgCount').textContent = `${rows().length} 条`;
+    el('tgCount').textContent = String(rows().length);
+    el('tgCount').setAttribute('aria-label', `共 ${rows().length} 条规则`);
     el('tgDirty').textContent = dirty ? '有未保存的修改' : '总开关与规则一起保存。';
+    el('tgDirty').classList.toggle('dirty', dirty);
     el('tgEmpty').hidden = !!rows().length;
     el('tgSave').disabled = posting || !current || !dirty || (ready() && !channelReady());
     if (editor.open) fields.disabled = posting;
