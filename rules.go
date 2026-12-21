@@ -272,12 +272,13 @@ func getRulePattern(value string) (*regexp2.Regexp, error) {
 
 // RuleState caches dialogs/aliases for 60 seconds and deduplicates deliveries.
 type RuleState struct {
-	mu      sync.Mutex
-	expiry  time.Time
-	dialogs map[int64]TGDialog
-	aliases map[string]string
-	seen    map[string]struct{}
-	order   []string
+	mu         sync.Mutex
+	expiry     time.Time
+	failExpiry time.Time
+	dialogs    map[int64]TGDialog
+	aliases    map[string]string
+	seen       map[string]struct{}
+	order      []string
 }
 
 func newRuleState() *RuleState {
@@ -290,8 +291,16 @@ func (s *RuleState) refresh(ctx context.Context, client TGClient) error {
 	if time.Now().Before(s.expiry) {
 		return nil
 	}
-	list, err := client.GetDialogs(ctx)
+	if time.Now().Before(s.failExpiry) {
+		// A failed dialog refresh backs off instead of hitting
+		// messages.getDialogs again on every single message.
+		return nil
+	}
+	rctx, cancel := context.WithTimeout(ctx, dialogRequestTimeout)
+	defer cancel()
+	list, err := client.GetDialogs(rctx)
 	if err != nil {
+		s.failExpiry = time.Now().Add(30 * time.Second)
 		return err
 	}
 	s.applyLocked(list)
@@ -526,6 +535,11 @@ func DispatchRules(ctx context.Context, client TGClient, messages []*TGMessage, 
 	aliases := state.aliases
 	state.mu.Unlock()
 	if !found || entity.Unavailable || entity.Left || entity.Deactivated || entity.Deleted || entity.Kicked {
+		// Silent return used to hide this: a private chat source whose
+		// dialog is missing from the cache produced no history entry at all.
+		if !found {
+			report(false, "未找到来源会话，请刷新频道列表或重新登录")
+		}
 		return
 	}
 	if err := checkCycles(rows, aliases); err != nil {

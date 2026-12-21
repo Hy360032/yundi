@@ -530,9 +530,14 @@ func (s *Service) onMessages(client *TGClientImpl, messages []*TGMessage) {
 	if !enabled {
 		return
 	}
-	submit := func(text string) (int, error) { return s.SubmitChannel(context.Background(), text) }
-	report := func(ok bool, message string) { s.report(ok, message) }
-	DispatchRules(context.Background(), client, messages, rules, submit, report, s.ownBot())
+	// Never call GetDialogs/refresh on the update handler goroutine: a
+	// 30s dialog timeout there would stall updates.Manager's loop and stop
+	// every later update, including private chats.
+	go func() {
+		submit := func(text string) (int, error) { return s.SubmitChannel(context.Background(), text) }
+		report := func(ok bool, message string) { s.report(ok, message) }
+		DispatchRules(context.Background(), client, messages, rules, submit, report, s.ownBot())
+	}()
 }
 
 func (s *Service) State() map[string]any {
