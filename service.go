@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const AppVersion = "1.0.5"
+const AppVersion = "1.0.6"
 
 var appCommit = ""
 
