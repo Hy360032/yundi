@@ -14,6 +14,7 @@ let authRedirecting = false, signingOut = false;
 let latestTelegramMonitor = null, latestTelegramMonitorAt = 0;
 
 const pages = {home:'工作台', monitor:'万能转发', settings:'设置'};
+const pageSubtitles = {home:'115 网盘、Telegram 与转发任务的总览', monitor:'频道监听与转发规则', settings:'保存目录、接入与账号'};
 const locations = new Map([
   ['home', {page:'home', label:'工作台', tags:'新建任务 提交链接 115分享 磁力 magnet ED2K Telegraph 离线下载', focus:'history-heading'}],
   ['history', {page:'home', label:'任务记录', tags:'最近任务 历史 状态 筛选 失败 成功', focus:'history-heading'}],
@@ -27,7 +28,6 @@ const locations = new Map([
   ['admin', {page:'settings', label:'账号设置', tags:'管理员 用户名 密码 退出登录', focus:'admin-dialog'}],
 ]);
 const links = [...document.querySelectorAll('#rail a')];
-const mobile = matchMedia('(max-width: 760px)');
 const query = el('query'), results = el('results');
 let currentPage = 'home', currentRoute = location.hash.slice(1) || 'home', showHistory = false, taskSignature = '';
 
@@ -38,17 +38,6 @@ function paintState(element, label, tone = 'neutral') {
 
 function clearSecrets() {
   el('cookie').value = el('token').value = '';
-}
-
-function drawer(open, returnFocus = false) {
-  open = open && mobile.matches;
-  const wasOpen = el('rail').classList.toggle('visible', open);
-  el('shade').hidden = !open;
-  el('menu').setAttribute('aria-expanded', String(open));
-  document.querySelector('main').inert = open;
-  for (const node of document.querySelectorAll('.topbar-inner > :not(#rail)')) node.inert = open;
-  if (open && !wasOpen) (links.find(link => link.hasAttribute('aria-current')) || links[0]).focus();
-  else if (returnFocus && mobile.matches) el('menu').focus();
 }
 
 function navigate(restoreFocus = false) {
@@ -72,10 +61,10 @@ function navigate(restoreFocus = false) {
     if (active) {
       link.setAttribute('aria-current', 'page');
       el('title').textContent = label;
+      el('pageSub').textContent = pageSubtitles[target.page] || '';
       document.title = `${label} · 云递`;
     } else link.removeAttribute('aria-current');
   }
-  drawer(false);
   results.hidden = true;
   if (previous !== currentPage) clearSecrets();
   if (route === 'history') setHistory(true);
@@ -155,13 +144,11 @@ document.addEventListener('keydown', event => {
   if (document.querySelector('dialog[open]')) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
-    drawer(false);
     query.focus();
     query.select();
     search();
   } else if (event.key === 'Escape') {
-    if (el('rail').classList.contains('visible')) drawer(false, true);
-    else if (!results.hidden) {
+    if (!results.hidden) {
       query.focus();
       results.hidden = true;
       query.blur();
@@ -171,9 +158,6 @@ document.addEventListener('keydown', event => {
 for (const name of ['click', 'focusin']) document.addEventListener(name, event => {
   if (!event.target.closest('.search')) results.hidden = true;
 });
-el('menu').onclick = () => { const visible = el('rail').classList.contains('visible'); drawer(!visible, visible); };
-el('shade').onclick = () => drawer(false, true);
-mobile.addEventListener('change', () => drawer(false));
 document.querySelectorAll('a[href^="#"]').forEach(link => link.addEventListener('click', event => {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   if (locations.has(link.hash.slice(1))) { event.preventDefault(); visit(link.hash); }
@@ -255,7 +239,7 @@ function setHistory(expanded) {
 function renderTasks() {
   const filter = el('filter').value;
   const rows = state.tasks.filter(task => !filter || task.state === filter);
-  const visible = showHistory ? rows : rows.slice(0, 6);
+  const visible = showHistory ? rows : rows.slice(0, 8);
   const signature = JSON.stringify([filter, visible]);
   if (signature !== taskSignature) {
     taskSignature = signature;
@@ -269,23 +253,28 @@ function renderTasks() {
       const label = states[task.state] || task.state;
       const result = task.message || '—';
       const time = document.createElement('time');
-      time.className = 'mono';
+      time.className = 't-time mono';
       time.textContent = validDate ? shortTime.format(date) : '—';
       if (validDate) time.dateTime = date.toISOString();
       time.title = timestamp;
       row.insertCell().append(time);
       const type = row.insertCell();
+      type.className = 't-type';
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = kind;
       const taskSource = document.createElement('span');
       taskSource.className = 'task-source';
       taskSource.textContent = source;
-      type.append(kind, taskSource);
+      type.append(tag, taskSource);
       const indicator = document.createElement('span');
-      indicator.className = 'state';
-      paintState(indicator, label, task.state === 'failed' ? 'error' : task.state === 'pending' ? 'warning' : 'success');
+      indicator.className = 'pill';
+      indicator.dataset.tone = task.state === 'failed' ? 'failed' : task.state === 'pending' ? 'pending' : 'success';
+      indicator.textContent = label;
       row.insertCell().append(indicator);
       const detail = document.createElement('button');
       detail.type = 'button';
-      detail.className = 'task-result';
+      detail.className = 'task-result t-msg';
       detail.title = result;
       detail.textContent = result;
       detail.onclick = () => {
@@ -300,14 +289,33 @@ function renderTasks() {
   }
   el('emptyText').hidden = rows.length > 0;
   el('emptyText').textContent = filter ? '没有符合该状态的任务。' : '暂无任务。提交链接后可在这里查看结果。';
-  el('showAll').hidden = rows.length <= 6;
+  el('showAll').hidden = rows.length <= 8;
   el('showAll').querySelector('span').textContent = showHistory ? '收起记录' : `查看全部（${rows.length} 条）`;
+
+  const all = state.tasks, counts = {success:0, failed:0, pending:0};
+  for (const task of all) if (Object.hasOwn(counts, task.state)) counts[task.state]++;
+  for (const button of document.querySelectorAll('#taskFilters button')) {
+    const key = button.dataset.filter;
+    button.querySelector('small').textContent = key === '' ? all.length : counts[key] || 0;
+    button.setAttribute('aria-pressed', String(key === filter));
+  }
+  el('ratioOk').style.width = all.length ? (counts.success / all.length * 100).toFixed(1) + '%' : '0%';
+  el('ratioText').textContent = `成功 ${counts.success} · 失败 ${counts.failed}`;
+  const failed = all.filter(task => task.state === 'failed');
+  el('failureNotice').hidden = !failed.length;
+  if (failed.length) {
+    el('failureTitle').textContent = `最近 ${failed.length} 条任务失败`;
+    el('failureSummary').textContent = `：${failed[0].message || '请检查转发规则和账号状态。'}`;
+  }
 }
 
 function controls() {
   for (const button of document.querySelectorAll('#drive button, #bot button, #admin-form button, [data-service]')) button.disabled = busy;
   el('send').disabled = busy || !state?.drive || !el('text').value.trim();
   el('refresh').disabled = refreshing || busy;
+  const links = (el('text').value.match(/(?:https?:\/\/|magnet:\?|ed2k:\/\/)/gi) || []).length;
+  el('linkCount').textContent = links ? `识别到 ${links} 条链接` : '等待粘贴链接';
+  el('linkCount').classList.toggle('has', links > 0);
 }
 
 function telegramChannelReady(tg) {
@@ -319,7 +327,7 @@ function renderTelegramStatus(tg = {}) {
   const channelReady = telegramChannelReady(tg);
   const listening = accountReady && channelReady && !!tg.enabled;
   const authBroken = tg.phase === 'error';
-  const accountText = listening ? '监听中' : accountReady ? '已登录' : authBroken || tg.saved ? '会话异常' : '未登录';
+  const accountText = accountReady ? '已登录' : authBroken || tg.saved ? '会话异常' : '未登录';
   const accountTone = listening || accountReady ? 'success' : authBroken || tg.saved ? 'error' : 'neutral';
   paintState(el('tgState'), accountText, accountTone);
   paintState(el('tgSettingState'), accountText, accountTone);
@@ -339,6 +347,7 @@ function renderTelegramStatus(tg = {}) {
     channelSync === 'ready' ? '频道已就绪，可启用监听' :
     accountReady ? (tg.channel_message || '账号已登录') : '登录个人账号后可同步频道';
   el('tgChannelStatus').textContent = channelText;
+  el('tgChannelStatus').dataset.tone = channelSync === 'ready' ? 'success' : channelSync === 'retrying' ? 'warning' : 'neutral';
   el('tgMessage').textContent = accountReady && tg.channel_sync && tg.channel_sync !== 'ready' ? (tg.channel_message || channelText) : '';
   el('tgStatus').textContent = listening ? '正在监听已启用的频道规则' : channelSync === 'syncing' ? '账号已登录，等待频道同步完成' : channelSync === 'retrying' ? '账号已登录，频道同步将在后台重试' : accountReady ? '账号已登录，监听已关闭' : '登录个人账号后可监听频道';
   el('tgError').textContent = authBroken && !tg.saved ? tg.message || '读取个人账号会话失败，请重试。' : '';
@@ -355,7 +364,7 @@ function acceptTelegramMonitor(tg) {
 
 function render() {
   if (latestTelegramMonitor && Date.now() - latestTelegramMonitorAt < 20000) state.tg = latestTelegramMonitor;
-  el('storageMode').textContent = state.persistent ? '已开启加密保存' : '仅本次运行保留接入';
+  el('storageMode').textContent = state.persistent ? '持久化保存，重启后自动恢复' : '仅本次运行保留接入';
   for (const service of Object.keys(services)) {
     const isBot = service === 'bot', name = state[service];
     const saved = state.saved?.includes(service);
@@ -363,7 +372,7 @@ function render() {
     const listening = isBot && name && /正在监听|^监听中$/.test(state.status || '');
     const connecting = isBot && name && !listening && /正在连接/.test(state.status || '');
     const abnormal = !!state.recovery?.[service] || (isBot && !!reason && !listening && !connecting);
-    const text = abnormal ? '连接异常' : listening ? '监听中' : connecting ? '连接中' : name ? '已连接' : saved ? '暂未连接' : '未连接';
+    const text = abnormal ? '连接异常' : listening ? '正在监听' : connecting ? '连接中' : name ? '已连接' : saved ? '暂未连接' : '未连接';
     const tone = abnormal ? 'error' : connecting || saved && !name ? 'warning' : name ? 'success' : 'neutral';
     paintState(el(service+'State'), text, tone);
     paintState(el(service+'SettingState'), text, tone);
@@ -378,6 +387,20 @@ function render() {
     if (isBot) el('botInfo').textContent = [name, state.owner && `用户 ID：${state.owner}`, reason].filter(Boolean).join(' · ');
   }
   renderTelegramStatus(state.tg);
+  const botLive = !!state.bot && /正在监听|^监听中$/.test(state.status || '');
+  el('driveSummary').textContent = state.drive || '—';
+  el('botSummary').textContent = state.bot || '—';
+  el('tgSummary').textContent = state.tg?.account || '—';
+  el('defaultFolder').textContent = state.folder || '—';
+  const proxy = state.proxy || {};
+  const proxyOff = proxy.mode === 'direct' || (proxy.mode === 'default' && !proxy.address);
+  const proxyLabel = proxyOff ? '直连' : proxy.valid ? '有效' : proxy.mode ? '配置无效' : '未设置';
+  paintState(el('proxySummaryState'), proxyLabel, proxy.valid && !proxyOff ? 'success' : proxyOff ? 'neutral' : 'warning');
+  el('proxySummaryAddress').textContent = (proxy.address || (proxy.mode === 'direct' ? '直连' : proxy.mode === 'default' ? '部署默认' : '—')).replace(/^https?:\/\//, '');
+  el('sideStatusText').textContent = botLive ? 'Bot 正在监听' : state.bot ? 'Bot 已连接' : '等待接入';
+  el('sideStatusDetail').textContent = [state.bot, state.tg?.phase === 'ready' ? '个人账号已登录' : '个人账号未登录'].filter(Boolean).join(' · ');
+  el('sideStatusDot').classList.toggle('off', !botLive);
+  el('sideVersion').textContent = state.version ? `v${state.version}` : '—';
   el('hint').hidden = !!state.drive;
   el('hint').textContent = '先连接 115 再提交链接';
   el('admin-name').textContent = state.admin_username || '—';
@@ -473,6 +496,9 @@ for (const service of Object.keys(services)) {
 
 el('text').oninput = controls;
 el('filter').onchange = () => state && renderTasks();
+for (const button of document.querySelectorAll('#taskFilters button')) {
+  button.onclick = () => { el('filter').value = button.dataset.filter; if (state) renderTasks(); };
+}
 el('showAll').onclick = () => {
   setHistory(!showHistory);
   if (!showHistory) el('history-heading').scrollIntoView({block:'nearest'});
@@ -500,5 +526,6 @@ document.querySelectorAll('[data-dialog]').forEach(button => {
 el('drive-dialog').addEventListener('close', () => { el('drive').reset(); clearSecrets(); });
 el('bot-dialog').addEventListener('close', () => { el('bot').reset(); clearSecrets(); });
 navigate(!!location.hash && location.hash !== '#home');
+if (!location.hash || location.hash === '#home') window.scrollTo(0, 0);
 refresh();
 setInterval(() => { if (!busy && !refreshing && !document.hidden) refresh(); }, 10000);
