@@ -26,8 +26,8 @@
     setStatus('目录和分流规则');
   }
   function updateRow(row, data) {
-    row.querySelector('.route-current').textContent = `默认 CID ${data.folder}`;
-    row.querySelector('.route-summary').textContent = `${data.rules.length} 条关键词规则`;
+    row.querySelector('.route-current').textContent = String(data.folder);
+    row.querySelector('.route-summary').textContent = data.rules.length ? `${data.rules.length} 条关键词规则` : '默认目录 · 0 条规则';
     row.querySelector('.route-edit').disabled = working;
   }
   function mark() {
