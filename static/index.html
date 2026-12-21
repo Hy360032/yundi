@@ -13,7 +13,7 @@
   <script defer src="/static/proxy.js"></script>
 </head>
 <body>
-<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
   <symbol id="plane" viewBox="0 0 24 24"><path d="M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3"/></symbol>
   <symbol id="folder-icon" viewBox="0 0 24 24"><path d="M2 7V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Zm0 3h20"/></symbol>
   <symbol id="reload" viewBox="0 0 24 24"><path d="M21 4v6h-6m6 0a9 9 0 1 0-.8 6"/></symbol>
@@ -26,149 +26,266 @@
   <symbol id="close-icon" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="tg-forward-icon" viewBox="0 0 24 24"><path d="M3 18v-2c0-4 2-7 8-7h3V4l7 7-7 7v-5h-3c-4 0-6 1-8 5Z"/></symbol>
   <symbol id="tg-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 4v6h-6m6 0a9 9 0 1 0-.8 6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M2 7V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Zm0 3h20"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v5M12 17.5v.5"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M8 14h.01M16 14h.01M9 17h6"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10a4 4 0 0 1 0 8H7Z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z"/></symbol>
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h6a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h6"/></symbol>
 </svg>
 
-<button id="shade" type="button" aria-label="关闭导航" tabindex="-1" hidden></button>
-
-<header class="topbar">
-  <div class="topbar-inner">
-    <button id="menu" type="button" class="icon-button" aria-expanded="false" aria-controls="rail" aria-label="打开导航"><svg aria-hidden="true"><use href="#menu-icon"/></svg></button>
-  <a class="brand" href="#home" aria-label="云递工作台">
-    <svg viewBox="0 0 40 36" aria-hidden="true"><path fill="currentColor" stroke="none" d="M10 31a9 9 0 0 1-2-17.8 12 12 0 0 1 23.5 1A8.5 8.5 0 0 1 30 31Z"/><path fill="#ffffff" stroke="none" d="m8 20 21-9-8 17-3-6 7-7-9 6Z"/></svg>
-    云递
-  </a>
-    <nav id="rail" aria-label="主导航">
-    <a href="#home" aria-current="page"><svg aria-hidden="true"><use href="#grid"/></svg>工作台</a>
-    <a href="#monitor"><svg aria-hidden="true"><use href="#tg-forward-icon"/></svg>万能转发</a>
-    <a href="#settings"><svg aria-hidden="true"><use href="#sliders"/></svg>设置</a>
-  </nav>
-    <div class="search">
-      <svg aria-hidden="true"><use href="#lookup"/></svg>
-      <input id="query" type="search" aria-label="搜索功能" aria-controls="results" aria-keyshortcuts="Control+K Meta+K" placeholder="搜索功能" autocomplete="off">
-      <kbd aria-hidden="true">Ctrl K</kbd>
-      <div id="results" aria-label="搜索结果" hidden></div>
-    </div>
-    <button id="refresh" type="button" class="icon-button" title="刷新状态" aria-label="刷新状态"><svg aria-hidden="true"><use href="#reload"/></svg></button>
-  </div>
-</header>
-
-<main class="wrap">
-  <div class="page-head"><h1 id="title" tabindex="-1">工作台</h1></div>
-  <div id="error" class="inline-error" role="alert" hidden></div>
-  <section id="home" aria-labelledby="title">
-    <div class="status-strip" aria-label="接入状态">
-      <a href="#account"><span>115 网盘</span><span id="driveState" class="state" data-tone="neutral">读取中</span></a>
-      <a href="#telegram"><span>Telegram Bot</span><span id="botState" class="state" data-tone="neutral">读取中</span></a>
-      <a href="#tgLogin"><span>个人账号</span><span id="tgState" class="state" data-tone="neutral">读取中</span></a>
-    </div>
-
-    <form id="submit" class="task-composer" autocomplete="off" method="post" action="/api/submit">
-      <div class="composer-head"><h2><label for="text">提交链接</label></h2><a href="#directory">保存目录</a></div>
-      <div class="composer-controls">
-        <textarea id="text" rows="2" required spellcheck="false" aria-describedby="submit-types" placeholder="粘贴链接或包含链接的消息"></textarea>
-        <button id="send" class="primary" disabled>提交</button>
+<div class="shell">
+  <aside class="side">
+    <a class="brand" href="#home" aria-label="云递 工作台">
+      <span class="brand-mark"><svg aria-hidden="true"><use href="#plane"/></svg></span>
+      <span><b>云递</b><small>115 转发工作台</small></span>
+    </a>
+    <nav class="nav" id="rail" aria-label="主导航">
+      <a href="#home" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#grid"/></svg>工作台</a>
+      <a href="#monitor"><svg class="ic" aria-hidden="true"><use href="#tg-forward-icon"/></svg>万能转发</a>
+      <a href="#settings"><svg class="ic" aria-hidden="true"><use href="#sliders"/></svg>设置</a>
+    </nav>
+    <div class="side-foot">
+      <div class="side-status">
+        <span class="pulse" id="sideStatusDot" aria-hidden="true"></span>
+        <div><strong id="sideStatusText">正在读取状态…</strong><small id="sideStatusDetail">请稍候</small></div>
       </div>
-      <div class="composer-foot"><p id="submit-types">115 分享、磁力、ED2K、Telegraph · 多条链接可分行粘贴</p><a id="hint" href="#account" hidden>连接 115 后可提交</a></div>
-    </form>
-
-    <section id="history" class="history" aria-labelledby="history-heading">
-      <div class="section-head"><h2 id="history-heading" tabindex="-1">最近任务</h2><select id="filter" aria-label="按任务状态筛选"><option value="">全部状态</option><option value="pending">处理中</option><option value="success">成功</option><option value="failed">失败</option></select></div>
-      <table aria-labelledby="history-heading"><thead><tr><th scope="col">时间</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">处理结果</th></tr></thead><tbody id="tasks"></tbody></table>
-      <p id="emptyText" class="empty-line">正在读取任务记录…</p>
-      <button id="showAll" type="button" class="quiet show-all" aria-expanded="false" aria-controls="tasks" hidden><span>查看全部</span><svg aria-hidden="true"><use href="#chev"/></svg></button>
-    </section>
-  </section>
-
-  <section id="monitor" aria-labelledby="title" hidden>
-    <div id="tgWarning" class="session-line" role="status">
-      <p id="tgWarningMessage" class="state" data-tone="neutral">正在读取个人账号状态…</p>
-      <a id="tg-proxy-link" class="quiet" href="#proxy" hidden>代理设置</a>
-      <button type="button" id="tgRelogin" class="quiet" hidden>重新登录</button>
+      <div class="side-meta"><span id="sideVersion">—</span><a href="https://github.com/Hy360032/yundi" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
     </div>
-    <p id="tgError" class="inline-error" role="alert" hidden></p>
-    <div class="listen-line">
-      <div><h2>频道监听</h2><p id="tgStatus">正在读取监听状态…</p><p id="tgChannelStatus" class="muted" role="status">正在读取频道同步状态…</p></div>
-      <label class="switch-control"><span class="visually-hidden">频道监听总开关</span><input type="checkbox" role="switch" class="switch" id="tgEnabled" disabled></label>
-    </div>
-    <section class="forward-rules" aria-labelledby="rules-heading">
-      <div class="section-head">
-        <div class="heading-count"><h2 id="rules-heading" tabindex="-1">转发规则</h2><span id="tgCount" class="muted"></span></div>
-        <div class="section-tools">
-          <button id="tgAdd" type="button" class="quiet" disabled><svg aria-hidden="true"><use href="#tg-plus"/></svg>普通规则</button>
-          <button id="tgAddCommand" type="button" class="quiet" disabled><svg aria-hidden="true"><use href="#tg-plus"/></svg>命令头规则</button>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="title" tabindex="-1">工作台</h1>
+        <p id="pageSub">115 网盘、Telegram 与转发任务的总览</p>
+      </div>
+      <div class="top-actions">
+        <div class="search">
+          <svg class="ic" aria-hidden="true"><use href="#lookup"/></svg>
+          <input id="query" type="search" aria-label="搜索功能" aria-controls="results" aria-keyshortcuts="Control+K Meta+K" placeholder="搜索功能" autocomplete="off">
+          <kbd aria-hidden="true">Ctrl K</kbd>
+          <div id="results" class="results" aria-label="搜索结果" hidden></div>
         </div>
+        <button class="icon-btn" id="refresh" type="button" aria-label="刷新状态" title="刷新状态"><svg class="ic" aria-hidden="true"><use href="#reload"/></svg></button>
+        <span class="avatar" title="管理员" aria-label="管理员">管</span>
       </div>
-      <ul id="tgRules" class="rule-list"></ul>
-      <p id="tgEmpty" class="empty-line">正在读取规则…</p>
-      <div class="section-actions"><p id="tgDirty" role="status">总开关与规则一起保存。</p><button id="tgSave" type="button" class="primary" disabled>保存修改</button></div>
-    </section>
-  </section>
+    </header>
 
-  <section id="settings" aria-labelledby="title" hidden>
-    <section id="directory" class="settings-section" aria-labelledby="directoryHeading">
-      <div class="section-head"><h2 id="directoryHeading" tabindex="-1">保存目录</h2><span id="routingStatus" class="muted" role="status">正在读取…</span></div>
-      <p id="routingError" class="inline-error" role="alert" hidden></p>
-      <ul id="routingGroups" class="settings-lines"></ul>
-      <button type="button" id="routingRetry" class="quiet" hidden>重新读取</button>
-    </section>
-    <section class="settings-section" aria-labelledby="connectionsHeading">
-      <div class="section-head"><h2 id="connectionsHeading" tabindex="-1">接入</h2><span id="storageMode" class="muted">正在读取…</span></div>
-      <ul class="settings-lines">
-        <li class="setting-row" id="account">
-          <h3 tabindex="-1">115 网盘</h3><span id="driveName" class="setting-value mono">—</span>
-          <span id="driveSettingState" class="state" data-tone="neutral">读取中</span><button id="drive-manage" type="button" class="quiet" disabled>连接</button>
-        </li>
-        <li class="setting-row" id="telegram">
-          <h3 tabindex="-1">Telegram Bot</h3><span id="botName" class="setting-value mono">—</span>
-          <span id="botSettingState" class="state" data-tone="neutral">读取中</span><button id="bot-manage" type="button" class="quiet" disabled>连接</button>
-        </li>
-        <li class="setting-row" id="tgLogin">
-          <h3 tabindex="-1">Telegram 个人账号</h3><span id="tgName" class="setting-value mono">—</span>
-          <span id="tgSettingState" class="state" data-tone="neutral">读取中</span><button id="tgManage" type="button" class="quiet" disabled>登录</button>
-        </li>
-        <li class="setting-row" id="proxy">
-          <h3 tabindex="-1">Telegram 代理</h3><span id="proxy-address" class="setting-value mono">—</span>
-          <span id="proxy-state" class="state" data-tone="neutral">读取中</span><button type="button" class="quiet" data-dialog="proxyDialog" aria-label="编辑 Telegram 代理" aria-haspopup="dialog">编辑</button>
-        </li>
-      </ul>
-    </section>
-    <section id="admin" class="settings-section" aria-labelledby="admin-heading">
-      <div class="section-head"><h2 id="admin-heading" tabindex="-1">账号设置</h2></div>
-      <ul class="settings-lines">
-        <li class="setting-row"><h3>管理员</h3><span id="admin-name" class="setting-value">—</span><span id="adminSettingState" class="state" data-tone="neutral">读取中</span><button type="button" id="admin-edit" data-dialog="admin-dialog" class="quiet">编辑</button></li>
-        <li class="setting-row"><h3>当前会话</h3><span class="setting-value muted">此浏览器</span><span class="state" data-tone="success">已登录</span><button id="admin-logout" type="button" class="quiet">退出登录</button></li>
-      </ul>
-    </section>
-    <section id="about" class="settings-section" aria-labelledby="about-heading">
-      <div class="section-head"><h2 id="about-heading" tabindex="-1">关于</h2></div>
-      <ul class="settings-lines">
-        <li class="setting-row"><h3>版本</h3><span id="appVersion" class="setting-value mono">—</span><span class="setting-note muted">当前运行版本</span><a href="https://github.com/Hy360032/yundi" target="_blank" rel="noopener noreferrer">GitHub</a></li>
-      </ul>
-    </section>
-  </section>
-</main>
+    <main class="content">
+      <div id="error" class="inline-error" role="alert" hidden></div>
+
+      <section class="view" id="home" aria-labelledby="title">
+        <div class="statusbar" role="group" aria-label="接入状态">
+          <a class="seg" href="#account">
+            <span class="seg-k">115 网盘</span>
+            <span id="driveState" class="state seg-v" data-tone="neutral">读取中</span>
+            <span id="driveSummary" class="seg-s mono">—</span>
+          </a>
+          <a class="seg" href="#telegram">
+            <span class="seg-k">Telegram Bot</span>
+            <span id="botState" class="state seg-v" data-tone="neutral">读取中</span>
+            <span id="botSummary" class="seg-s mono">—</span>
+          </a>
+          <a class="seg" href="#tgLogin">
+            <span class="seg-k">个人账号</span>
+            <span id="tgState" class="state seg-v" data-tone="neutral">读取中</span>
+            <span id="tgSummary" class="seg-s mono">—</span>
+          </a>
+          <a class="seg" href="#proxy">
+            <span class="seg-k">Telegram 代理</span>
+            <span id="proxySummaryState" class="state seg-v" data-tone="neutral">读取中</span>
+            <span id="proxySummaryAddress" class="seg-s mono">—</span>
+          </a>
+        </div>
+
+        <div id="failureNotice" class="notice" role="status" hidden>
+          <svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>
+          <p><strong id="failureTitle"></strong><span id="failureSummary"></span></p>
+          <a class="btn ghost sm" href="#monitor">去检查</a>
+        </div>
+
+        <form id="submit" class="composer" autocomplete="off" method="post" action="/api/submit">
+          <div class="composer-head">
+            <h2><label for="text">提交链接</label></h2>
+            <a class="dest" href="#directory" title="更改保存目录">
+              <svg class="ic" aria-hidden="true"><use href="#folder-icon"/></svg>
+              保存到 <span id="defaultFolder" class="mono">—</span>
+              <span class="dest-change">更改</span>
+            </a>
+          </div>
+          <div class="composer-body">
+            <textarea id="text" rows="3" required spellcheck="false" aria-describedby="submit-types" placeholder="粘贴链接或包含链接的消息"></textarea>
+            <button id="send" class="btn primary lg" type="submit" disabled>提交转发</button>
+          </div>
+          <div class="composer-foot" id="submit-types">
+            <span class="chip-type">115 分享</span><span class="chip-type">磁力链接</span><span class="chip-type">ED2K</span><span class="chip-type">Telegraph</span>
+            <a id="hint" href="#account" hidden>连接 115 后可提交</a>
+            <span class="link-count" id="linkCount">等待粘贴链接</span>
+          </div>
+        </form>
+
+        <section id="history" class="panel history" aria-labelledby="history-heading">
+          <div class="panel-head">
+            <h2 id="history-heading" tabindex="-1">最近任务</h2>
+            <div class="ratio" title="当前任务记录的成功比例">
+              <span class="ratio-bar"><span id="ratioOk"></span></span>
+              <span id="ratioText">—</span>
+            </div>
+            <span class="spacer"></span>
+            <div class="seg-ctl" id="taskFilters" role="group" aria-label="按任务状态筛选">
+              <button type="button" data-filter="" aria-pressed="true">全部 <small></small></button>
+              <button type="button" data-filter="success" aria-pressed="false">成功 <small></small></button>
+              <button type="button" data-filter="failed" aria-pressed="false">失败 <small></small></button>
+              <button type="button" data-filter="pending" aria-pressed="false">处理中 <small></small></button>
+            </div>
+            <select id="filter" class="visually-hidden" aria-label="按任务状态筛选">
+              <option value="">全部状态</option><option value="pending">处理中</option><option value="success">成功</option><option value="failed">失败</option>
+            </select>
+            <button class="btn ghost sm" id="showAll" type="button" aria-expanded="false" aria-controls="tasks" hidden><span>查看全部</span><svg aria-hidden="true"><use href="#chev"/></svg></button>
+          </div>
+          <div class="table-wrap">
+            <table aria-labelledby="history-heading">
+              <thead><tr><th scope="col">时间</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">处理结果</th></tr></thead>
+              <tbody id="tasks"></tbody>
+            </table>
+          </div>
+          <p id="emptyText" class="empty-line">正在读取任务记录…</p>
+        </section>
+      </section>
+
+      <section class="view" id="monitor" aria-labelledby="title" hidden>
+        <div class="panel listen">
+          <div class="listen-body">
+            <h2>频道监听</h2>
+            <div id="tgWarning" class="live-status" role="status">
+              <p id="tgWarningMessage" class="state lead" data-tone="neutral">正在读取个人账号状态…</p>
+              <a id="tg-proxy-link" class="btn ghost sm" href="#proxy" hidden>代理设置</a>
+              <button type="button" id="tgRelogin" class="btn ghost sm" hidden>重新登录</button>
+            </div>
+            <p id="tgStatus" class="sub">正在读取监听状态…</p>
+            <p id="tgChannelStatus" class="sub muted" role="status">正在读取频道同步状态…</p>
+            <p id="tgError" class="inline-error" role="alert" hidden></p>
+          </div>
+          <label class="switch-control" title="频道监听总开关">
+            <span class="visually-hidden">频道监听总开关</span>
+            <input type="checkbox" role="switch" class="switch" id="tgEnabled" disabled>
+            <span aria-hidden="true"></span>
+          </label>
+        </div>
+
+        <section class="panel forward-rules" aria-labelledby="rules-heading">
+          <div class="panel-head">
+            <h2 id="rules-heading" tabindex="-1">转发规则<span class="count-badge" id="tgCount">0</span></h2>
+            <span class="spacer"></span>
+            <button id="tgAdd" type="button" class="btn ghost sm" disabled><svg aria-hidden="true"><use href="#tg-plus"/></svg>普通规则</button>
+            <button id="tgAddCommand" type="button" class="btn ghost sm" disabled><svg aria-hidden="true"><use href="#tg-plus"/></svg>命令头规则</button>
+          </div>
+          <ul id="tgRules" class="rule-list"></ul>
+          <p id="tgEmpty" class="empty-line">正在读取规则…</p>
+          <div class="panel-foot">
+            <p id="tgDirty" role="status">总开关与规则一起保存。</p>
+            <button id="tgSave" type="button" class="btn primary" disabled>保存修改</button>
+          </div>
+        </section>
+      </section>
+
+      <section class="view" id="settings" aria-labelledby="title" hidden>
+        <div class="panel settings-section" id="directory">
+          <div class="panel-head">
+            <h2 id="directoryHeading" tabindex="-1">保存目录</h2>
+            <span class="spacer"></span>
+            <span id="routingStatus" class="head-note" role="status">正在读取…</span>
+          </div>
+          <p id="routingError" class="inline-error" role="alert" hidden></p>
+          <ul id="routingGroups" class="rows settings-lines"></ul>
+          <button type="button" id="routingRetry" class="btn ghost sm" hidden>重新读取</button>
+        </div>
+
+        <div class="panel settings-section">
+          <div class="panel-head">
+            <h2 id="connectionsHeading" tabindex="-1">接入</h2>
+            <span class="spacer"></span>
+            <span id="storageMode" class="head-note">正在读取…</span>
+          </div>
+          <ul class="rows settings-lines">
+            <li class="row setting-row" id="account">
+              <h3 tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-cloud"/></svg>115 网盘</h3>
+              <span id="driveName" class="setting-value mono">—</span>
+              <span id="driveSettingState" class="state" data-tone="neutral">读取中</span>
+              <button id="drive-manage" type="button" class="btn ghost sm" disabled>连接</button>
+            </li>
+            <li class="row setting-row" id="telegram">
+              <h3 tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-bot"/></svg>Telegram Bot</h3>
+              <span id="botName" class="setting-value mono">—</span>
+              <span id="botSettingState" class="state" data-tone="neutral">读取中</span>
+              <button id="bot-manage" type="button" class="btn ghost sm" disabled>连接</button>
+            </li>
+            <li class="row setting-row" id="tgLogin">
+              <h3 tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Telegram 个人账号</h3>
+              <span id="tgName" class="setting-value mono">—</span>
+              <span id="tgSettingState" class="state" data-tone="neutral">读取中</span>
+              <button id="tgManage" type="button" class="btn ghost sm" disabled>登录</button>
+            </li>
+            <li class="row setting-row" id="proxy">
+              <h3 tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg>Telegram 代理</h3>
+              <span id="proxy-address" class="setting-value mono">—</span>
+              <span id="proxy-state" class="state" data-tone="neutral">读取中</span>
+              <button type="button" class="btn ghost sm" data-dialog="proxyDialog" aria-label="编辑 Telegram 代理" aria-haspopup="dialog">编辑</button>
+            </li>
+          </ul>
+        </div>
+
+        <div class="settings-grid">
+          <div class="panel settings-section" id="admin">
+            <div class="panel-head"><h2 id="admin-heading" tabindex="-1">账号设置</h2></div>
+            <ul class="rows settings-lines">
+              <li class="row setting-row"><h3><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>管理员</h3><span id="admin-name" class="setting-value">—</span><span id="adminSettingState" class="state" data-tone="neutral">读取中</span><button type="button" id="admin-edit" data-dialog="admin-dialog" class="btn ghost sm">编辑</button></li>
+              <li class="row setting-row"><h3><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>当前会话</h3><span class="setting-value muted">此浏览器</span><span class="state" data-tone="success">已登录</span><button id="admin-logout" type="button" class="btn ghost sm">退出登录</button></li>
+            </ul>
+          </div>
+          <div class="panel settings-section" id="about">
+            <div class="panel-head"><h2 id="about-heading" tabindex="-1">关于</h2></div>
+            <ul class="rows settings-lines">
+              <li class="row setting-row"><h3><svg class="ic" aria-hidden="true"><use href="#plane"/></svg>版本</h3><span id="appVersion" class="setting-value mono">—</span><span class="setting-note muted">当前运行版本</span><a href="https://github.com/Hy360032/yundi" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
 
 <template id="routingGroup">
-  <li class="setting-row"><h3></h3><span class="route-current setting-value mono"></span><span class="route-summary muted"></span><button class="route-edit quiet" type="button">编辑</button></li>
+  <li class="row setting-row"><h3></h3><span class="route-current setting-value mono"></span><span class="route-summary muted"></span><button class="route-edit btn ghost sm" type="button">编辑</button></li>
 </template>
 <template id="routingRule">
   <div class="route-rule">
     <label>关键词<input name="keyword" required placeholder="匹配关键词"></label>
     <label>目标 CID<input class="mono" name="folder" inputmode="numeric" pattern="0|[1-9][0-9]{0,19}" required placeholder="0"></label>
-    <button class="route-browse quiet" type="button">选目录</button>
+    <button class="route-browse btn ghost sm" type="button">选目录</button>
     <div class="route-order">
-      <button class="route-up icon-button" type="button" title="上移" aria-label="上移"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
-      <button class="route-down icon-button" type="button" title="下移" aria-label="下移"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
-      <button class="route-delete icon-button danger-action" type="button" title="删除" aria-label="删除分流规则"><svg aria-hidden="true"><use href="#close-icon"/></svg></button>
+      <button class="route-up icon-btn" type="button" title="上移" aria-label="上移"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      <button class="route-down icon-btn" type="button" title="下移" aria-label="下移"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      <button class="route-delete icon-btn danger-action" type="button" title="删除" aria-label="删除分流规则"><svg aria-hidden="true"><use href="#close-icon"/></svg></button>
     </div>
   </div>
 </template>
 <template id="tgRuleTemplate">
   <li class="tg-rule">
-    <div class="rule-endpoints"><span class="tg-source"></span><svg aria-hidden="true"><use href="#arrow"/></svg><span class="tg-target"></span></div>
-    <span class="tg-filters muted"></span>
-    <label class="switch-control"><input type="checkbox" role="switch" class="switch" name="enabled"></label>
-    <button type="button" class="tg-edit quiet">编辑</button>
+    <div class="rule-dest">
+      <span class="folder-ic"><svg class="ic" aria-hidden="true"><use href="#tg-forward-icon"/></svg></span>
+      <div class="rule-dest-text"><small>来源</small><strong class="tg-source mono"></strong></div>
+    </div>
+    <div class="rule-arrow" aria-hidden="true"><svg><use href="#i-arrow"/></svg></div>
+    <div class="rule-copy"><div class="tg-target"></div><div class="tg-filters muted"></div></div>
+    <label class="switch-control"><span class="visually-hidden">启用此规则</span><input type="checkbox" role="switch" class="switch" name="enabled"><span aria-hidden="true"></span></label>
+    <button type="button" class="tg-edit btn ghost sm">编辑</button>
   </li>
 </template>
 
