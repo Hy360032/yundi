@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/gotd/td/telegram"
@@ -15,14 +16,109 @@ import (
 
 const (
 	channelSyncLoading   = "syncing"
+	channelSyncChecking  = "checking"
 	channelSyncRetrying  = "retrying"
 	channelSyncReady     = "ready"
 	dialogRequestTimeout = 30 * time.Second
 	channelRetryInitial  = 5 * time.Second
 	channelRetryMax      = time.Minute
+	// gotd requests a common difference after 15 minutes of idle time.
+	listenerIdleLimit    = 20 * time.Minute
+	listenerStartupLimit = 2 * time.Minute
 )
 
 type channelSyncProgress func(status, message string)
+
+// A successful common checkpoint includes an empty difference. Channel
+// workers and peer hash writes must not mask a stalled common update loop.
+type listenerStorage struct {
+	*updates.FileStorage
+	mu       sync.Mutex
+	progress func()
+}
+
+func (s *listenerStorage) observe(callback func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.progress = callback
+}
+
+func (s *listenerStorage) checkpoint(err error) error {
+	if err == nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.progress != nil {
+			s.progress()
+		}
+	}
+	return err
+}
+
+func (s *listenerStorage) SetDate(ctx context.Context, id int64, date int) error {
+	return s.checkpoint(s.FileStorage.SetDate(ctx, id, date))
+}
+
+func (s *listenerStorage) SetDateSeq(ctx context.Context, id int64, date, seq int) error {
+	return s.checkpoint(s.FileStorage.SetDateSeq(ctx, id, date, seq))
+}
+
+func (s *listenerStorage) SetState(ctx context.Context, id int64, state updates.State) error {
+	// gotd uses SetState for every common difference. FileStorage.SetState
+	// also drops every channel PTS, so reserve it for the first login.
+	current, found, err := s.FileStorage.GetState(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return s.FileStorage.SetState(ctx, id, state)
+	}
+	if current.Pts != state.Pts {
+		if err := s.FileStorage.SetPts(ctx, id, state.Pts); err != nil {
+			return err
+		}
+	}
+	if current.Qts != state.Qts {
+		if err := s.FileStorage.SetQts(ctx, id, state.Qts); err != nil {
+			return err
+		}
+	}
+	return s.SetDateSeq(ctx, id, state.Date, state.Seq)
+}
+
+var errListenerStalled = errors.New("Telegram update checkpoint stalled")
+
+func (l *Login) watchUpdates(ctx context.Context, wrap *TGClientImpl, storage *listenerStorage, infos []DialogInfo, startup, idle time.Duration, run func(context.Context) error) error {
+	runCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	timer := time.AfterFunc(startup, func() {
+		cancel(errListenerStalled)
+		if errors.Is(context.Cause(runCtx), errListenerStalled) {
+			l.setChannelSync(wrap, channelSyncRetrying, "个人号更新停滞，正在恢复监听", nil)
+		}
+	})
+	storage.observe(func() {
+		if runCtx.Err() != nil || !timer.Stop() {
+			return
+		}
+		timer.Reset(idle)
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.client == wrap && l.state.Phase == "ready" {
+			l.state.LastSync = time.Now().Unix()
+			l.state.ChannelSync, l.state.ChannelMessage = channelSyncReady, ""
+			l.state.Dialogs = infos
+		}
+	})
+	defer func() {
+		storage.observe(nil)
+		timer.Stop()
+	}()
+	err := run(runCtx)
+	if errors.Is(context.Cause(runCtx), errListenerStalled) {
+		return errListenerStalled
+	}
+	return err
+}
 
 func waitChannelRetry(ctx context.Context, delay time.Duration) error {
 	timer := time.NewTimer(delay)
@@ -124,7 +220,7 @@ func (l *Login) finishAuthorization(ctx context.Context, wrap *TGClientImpl, arc
 	return nil
 }
 
-func (l *Login) runChannelSync(ctx context.Context, wrap *TGClientImpl, manager *updates.Manager, user *tg.User) error {
+func (l *Login) runChannelSync(ctx context.Context, wrap *TGClientImpl, manager *updates.Manager, user *tg.User, storage *listenerStorage) error {
 	progress := func(status, message string) { l.setChannelSync(wrap, status, message, nil) }
 	query := retryingDialogQuery{query: qdialogs.NewQueryBuilder(wrap.api).GetDialogs(), progress: progress, wait: waitChannelRetry}
 	dialogs, err := wrap.collectDialogs(ctx, query)
@@ -146,20 +242,27 @@ func (l *Login) runChannelSync(ctx context.Context, wrap *TGClientImpl, manager 
 				_ = manager.TrackChannel(ctx, -d.ID-1000000000000, d.AccessHash, d.Pts)
 			}
 		}
-		err := manager.Run(ctx, wrap.api, user.ID, updates.AuthOptions{
-			IsBot: user.Bot,
-			OnStart: func(ctx context.Context) {
-				if ctx.Err() == nil {
-					backoff = channelRetryInitial
-					l.setChannelSync(wrap, channelSyncReady, "", infos)
-				}
-			},
+		err := l.watchUpdates(ctx, wrap, storage, infos, listenerStartupLimit, listenerIdleLimit, func(runCtx context.Context) error {
+			return manager.Run(runCtx, wrap.api, user.ID, updates.AuthOptions{
+				IsBot: user.Bot,
+				OnStart: func(ctx context.Context) {
+					if ctx.Err() == nil {
+						l.setChannelSync(wrap, channelSyncChecking, "正在核对个人号更新", infos)
+					}
+				},
+			})
 		})
 		if ctx.Err() != nil || telegramSessionLost(err) {
 			return err
 		}
-		delay, _ := channelRetryDelay(err, backoff)
-		progress(channelSyncRetrying, fmt.Sprintf("暂时无法启动频道监听，%d 秒后重试，无需重新登录", int64(delay.Seconds())))
+		if l.State().ChannelSync == channelSyncReady {
+			backoff = channelRetryInitial
+		}
+		delay, reason := channelRetryDelay(err, backoff)
+		if errors.Is(err, errListenerStalled) {
+			reason = "个人号更新停滞"
+		}
+		progress(channelSyncRetrying, fmt.Sprintf("%s，%d 秒后恢复监听，无需重新登录", reason, int64(delay.Seconds())))
 		// Manager.Run must finish before Reset touches its checkpoints.
 		// Reset leaves the storage intact and lets the next Run resume.
 		manager.Reset()

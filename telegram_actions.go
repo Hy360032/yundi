@@ -274,7 +274,7 @@ func (a *App) telegram(w http.ResponseWriter, r *http.Request, action string, da
 				a.tgFailure(w, err)
 				return
 			}
-			message = "测试消息已发送至目标私聊"
+			message = "目标测试通过，纯文本已发送至目标私聊"
 		}
 	default:
 		a.fail(w, 404, "接口不存在")

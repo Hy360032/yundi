@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	qdialogs "github.com/gotd/td/telegram/query/dialogs"
+	"github.com/gotd/td/telegram/updates"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 )
@@ -186,5 +188,79 @@ func TestRetryingDialogQueryHonorsContext(t *testing.T) {
 	_, err := query.Query(ctx, qdialogs.Request{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context cancellation, got %v", err)
+	}
+}
+
+func TestListenerProgressAndRecovery(t *testing.T) {
+	l := NewLogin("", nil)
+	wrap := &TGClientImpl{}
+	l.client = wrap
+	l.state = LoginState{Phase: "ready", ChannelSync: channelSyncChecking}
+	storage := &listenerStorage{FileStorage: updates.NewFileStorage(filepath.Join(t.TempDir(), "updates.json"))}
+	if err := storage.SetState(t.Context(), 1, updates.State{Date: 1}); err != nil {
+		t.Fatal(err)
+	}
+	err := l.watchUpdates(t.Context(), wrap, storage, nil, time.Second, 40*time.Millisecond, func(ctx context.Context) error {
+		if err := storage.SetDateSeq(ctx, 1, 2, 1); err != nil {
+			return err
+		}
+		if st := l.State(); st.ChannelSync != channelSyncReady || st.LastSync == 0 || st.LastIncoming != 0 {
+			t.Fatal("an empty difference must confirm sync without inventing a message")
+		}
+		if err := storage.SetChannelPts(ctx, 1, 10, 3); err != nil {
+			return err
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	if !errors.Is(err, errListenerStalled) || l.State().ChannelSync != channelSyncRetrying {
+		t.Fatal("stalled listener should enter recovery")
+	}
+	err = l.watchUpdates(t.Context(), wrap, storage, nil, time.Second, time.Second, func(ctx context.Context) error {
+		return storage.SetDate(ctx, 1, 3)
+	})
+	if err != nil || l.State().ChannelSync != channelSyncReady {
+		t.Fatal("successful checkpoint should restore listening")
+	}
+}
+
+func TestListenerWithoutCheckpointDoesNotShowReady(t *testing.T) {
+	l := NewLogin("", nil)
+	wrap := &TGClientImpl{}
+	l.client = wrap
+	l.state = LoginState{Phase: "ready", ChannelSync: channelSyncChecking}
+	storage := &listenerStorage{FileStorage: updates.NewFileStorage(filepath.Join(t.TempDir(), "updates.json"))}
+	err := l.watchUpdates(t.Context(), wrap, storage, nil, 25*time.Millisecond, time.Second, func(ctx context.Context) error {
+		if storage.SetDate(ctx, 1, 2) == nil {
+			t.Fatal("unexpected successful write to missing state")
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	if !errors.Is(err, errListenerStalled) || l.State().LastSync != 0 {
+		t.Fatal("failed checkpoint reported as successful")
+	}
+}
+
+func TestCommonDifferencePreservesChannelCheckpoints(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "updates.json")
+	storage := &listenerStorage{FileStorage: updates.NewFileStorage(path)}
+	if err := storage.SetState(ctx, 1, updates.State{Date: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.SetChannelPts(ctx, 1, 10, 25); err != nil {
+		t.Fatal(err)
+	}
+	want := updates.State{Pts: 7, Qts: 8, Date: 9, Seq: 10}
+	if err := storage.SetState(ctx, 1, want); err != nil {
+		t.Fatal(err)
+	}
+	reopened := updates.NewFileStorage(path)
+	if state, found, err := reopened.GetState(ctx, 1); err != nil || !found || state != want {
+		t.Fatal("common state was not saved")
+	}
+	if pts, found, err := reopened.GetChannelPts(ctx, 1, 10); err != nil || !found || pts != 25 {
+		t.Fatal("common difference erased the channel checkpoint")
 	}
 }

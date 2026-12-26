@@ -22,18 +22,19 @@ type TGPhoto struct {
 // TGMessage is a transport-neutral view of one Telegram message. The Telegram
 // client adapter fills it; the rule engine only reads it.
 type TGMessage struct {
-	ID           int
-	ChatID       int64
-	SenderID     int64
-	Out          bool
-	Text         string
-	GroupedID    int64
-	Entities     []TGEntity
-	Buttons      []string // explicit URL buttons only
-	Photo        *TGPhoto
-	MediaSpoiler bool
-	NoForwards   bool
-	Action       bool
+	ID            int
+	ChatID        int64
+	SenderID      int64
+	PrivateSource *TGDialog // User metadata supplied with this update, when available.
+	Out           bool
+	Text          string
+	GroupedID     int64
+	Entities      []TGEntity
+	Buttons       []string // explicit URL buttons only
+	Photo         *TGPhoto
+	MediaSpoiler  bool
+	NoForwards    bool
+	Action        bool
 }
 
 // TGDialog is the subset of a dialog used for source selection and aliases.

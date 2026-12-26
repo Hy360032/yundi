@@ -162,7 +162,7 @@
       <section class="view" id="monitor" aria-labelledby="title" hidden>
         <div class="panel listen">
           <div class="listen-body">
-            <h2>频道监听</h2>
+            <h2>消息监听</h2>
             <div id="tgWarning" class="live-status" role="status">
               <p id="tgWarningMessage" class="state lead" data-tone="neutral">正在读取个人账号状态…</p>
               <a id="tg-proxy-link" class="btn ghost sm" href="#proxy" hidden>代理设置</a>
@@ -170,10 +170,11 @@
             </div>
             <p id="tgStatus" class="sub">正在读取监听状态…</p>
             <p id="tgChannelStatus" class="sub muted" role="status">正在读取频道同步状态…</p>
+            <p id="tgResult" class="sub" role="status" hidden></p>
             <p id="tgError" class="inline-error" role="alert" hidden></p>
           </div>
-          <label class="switch-control" title="频道监听总开关">
-            <span class="visually-hidden">频道监听总开关</span>
+          <label class="switch-control" title="消息监听总开关">
+            <span class="visually-hidden">消息监听总开关</span>
             <input type="checkbox" role="switch" class="switch" id="tgEnabled" disabled>
             <span aria-hidden="true"></span>
           </label>
@@ -404,7 +405,7 @@
       <label>备注<input name="name" maxlength="80" placeholder="可选"></label>
       <label>来源<input class="mono" name="source" required placeholder="会话 ID、@用户名或 t.me 链接" spellcheck="false"></label>
       <label>已加入的频道<select class="tg-picker" aria-label="已加入的频道"></select></label>
-      <p class="muted">手填频道时，请使用列表中带 -100 的完整 ID。</p>
+      <p class="muted">私聊来源可填机器人的 @用户名或数字 ID。频道请使用带 -100 的完整 ID。</p>
       <label class="check-line"><input name="direct" type="checkbox">直接交给 115</label>
       <label>目标私聊 ID<input class="mono" name="target" inputmode="numeric" pattern="[1-9][0-9]*" placeholder="留空发给自己的 Bot"></label>
       <label>命令头<input class="mono" name="prefix" maxlength="128" placeholder="例如 /save"></label>
@@ -418,7 +419,7 @@
     </fieldset>
     <div class="dialog-actions rule-editor-actions">
       <button type="button" class="tg-delete quiet danger-action" hidden>删除规则</button>
-      <button type="button" class="tg-test quiet">测试转发</button>
+      <button type="button" class="tg-test quiet">测试目标</button>
       <button type="submit" class="primary" id="ruleApply">应用到草稿</button>
     </div>
   </form>

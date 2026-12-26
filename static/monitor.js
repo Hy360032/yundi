@@ -148,7 +148,7 @@
       const validation = validateRule(parsed);
       if (validation) return notify(validation);
       const destination = parsed.target ? `私聊 ID ${parsed.target}` : `自己的 Bot @${current.bot?.replace(/^@/, '')}`;
-      const prompt = parsed.direct ? '仅检查本机 115 连接，不提交转存或下载任务。继续？' : `将使用当前个人号向${destination}发送真实测试消息。继续？`;
+      const prompt = parsed.direct ? '仅检查本机 115 连接，不提交转存或下载任务。继续？' : `将向${destination}发送一条纯文本消息。此操作只检查目标发送权限。继续？`;
       if (confirm(prompt)) send('tg-test', {row:parsed});
     };
     fillEditorPicker(rule);
@@ -269,7 +269,7 @@
 
   function schedule() {
     clearTimeout(poll);
-    if (active() && !document.hidden) poll = setTimeout(load, ['qr','connecting','code','password'].includes(current?.phase) ? 1800 : ['syncing','retrying'].includes(current?.channel_sync) ? 1500 : 6500);
+    if (active() && !document.hidden) poll = setTimeout(load, ['qr','connecting','code','password'].includes(current?.phase) ? 1800 : ['syncing','checking','retrying'].includes(current?.channel_sync) ? 1500 : 6500);
   }
 
   async function load(manual = false) {
@@ -377,7 +377,7 @@
     const message = validateRule(row);
     if (message) return notify(message);
     const target = row.target ? `私聊 ID ${row.target}` : `自己的 Bot @${current.bot?.replace(/^@/, '')}`;
-    const prompt = row.direct ? '只检查 115 连接，不提交实际转存。继续？' : `将向${target}发送真实测试消息。继续？`;
+    const prompt = row.direct ? '只检查 115 连接，不提交实际转存。继续？' : `将向${target}发送一条纯文本消息。此操作只检查目标发送权限。继续？`;
     if (confirm(prompt)) send('tg-test', {row});
   };
   el('refresh').addEventListener('click', () => load(true));

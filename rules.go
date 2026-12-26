@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
+	"github.com/gotd/td/tgerr"
 )
 
 // RuleError is a fixed, safe validation or delivery error for the management UI.
@@ -275,6 +277,7 @@ type RuleState struct {
 	mu         sync.Mutex
 	expiry     time.Time
 	failExpiry time.Time
+	refreshErr error
 	dialogs    map[int64]TGDialog
 	aliases    map[string]string
 	seen       map[string]struct{}
@@ -288,19 +291,26 @@ func newRuleState() *RuleState {
 func (s *RuleState) refresh(ctx context.Context, client TGClient) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if time.Now().Before(s.expiry) {
 		return nil
 	}
 	if time.Now().Before(s.failExpiry) {
-		// A failed dialog refresh backs off instead of hitting
-		// messages.getDialogs again on every single message.
-		return nil
+		return s.refreshErr
 	}
 	rctx, cancel := context.WithTimeout(ctx, dialogRequestTimeout)
 	defer cancel()
 	list, err := client.GetDialogs(rctx)
 	if err != nil {
-		s.failExpiry = time.Now().Add(30 * time.Second)
+		delay, _ := channelRetryDelay(err, 30*time.Second)
+		s.failExpiry = time.Now().Add(delay)
+		s.refreshErr = err
+		if telegramSessionLost(err) {
+			s.dialogs, s.aliases = nil, nil
+			s.expiry = time.Time{}
+		}
 		return err
 	}
 	s.applyLocked(list)
@@ -327,7 +337,50 @@ func (s *RuleState) applyLocked(list []TGDialog) {
 		}
 	}
 	s.aliases, s.dialogs = aliases, dialogs
+	s.refreshErr = nil
+	s.failExpiry = time.Time{}
 	s.expiry = time.Now().Add(60 * time.Second)
+}
+
+// A private message can confirm its sender even when a full dialog refresh
+// times out. Never use an expired username mapping without a live sender.
+func (s *RuleState) source(message *TGMessage, refreshErr error) (TGDialog, map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entity, found := s.dialogs[message.ChatID]
+	aliases := s.aliases
+	if refreshErr != nil {
+		if telegramSessionLost(refreshErr) {
+			return TGDialog{}, nil, ruleErr("核对来源失败：Telegram 会话已失效，请重新登录")
+		}
+		_, reason := channelRetryDelay(refreshErr, 0)
+		if message.ChatID <= 0 || !found || time.Since(s.expiry) > 5*time.Minute ||
+			errors.Is(refreshErr, context.Canceled) || tgerr.IsCode(refreshErr, 400, 403) {
+			return TGDialog{}, nil, ruleErr("核对来源失败：%s，暂时无法验证会话", reason)
+		}
+	}
+	if user := message.PrivateSource; user != nil && user.ID == message.ChatID && user.ID > 0 {
+		if user.Deleted || user.Left || user.Unavailable {
+			return TGDialog{}, nil, ruleErr("核对来源失败：私聊账号不可用")
+		}
+		aliases = make(map[string]string, len(s.aliases)+1)
+		id := strconv.FormatInt(user.ID, 10)
+		for name, peer := range s.aliases {
+			if peer != id {
+				aliases[name] = peer
+			}
+		}
+		for _, name := range append([]string{user.Username}, user.Usernames...) {
+			if name != "" {
+				aliases["@"+strings.ToLower(name)] = id
+			}
+		}
+		entity, found = *user, true
+	}
+	if !found {
+		return TGDialog{}, nil, ruleErr("核对来源失败：未找到来源会话，请检查来源 ID 或用户名")
+	}
+	return entity, aliases, nil
 }
 
 // AdoptDialogs seeds the rule cache from the dialog list fetched at login.
@@ -438,10 +491,27 @@ func ruleAccept(row Rule, text string) (bool, error) {
 	return true, nil
 }
 
-func deliverRule(ctx context.Context, client TGClient, row Rule, message *TGMessage, text string) (bool, error) {
+func deliveryError(err error) error {
+	switch {
+	case telegramSessionLost(err):
+		return ruleErr("发送失败：Telegram 会话已失效，请重新登录")
+	case tgerr.Is(err, "USER_IS_BLOCKED", "YOU_BLOCKED_USER", "CHAT_WRITE_FORBIDDEN", "USER_PRIVACY_RESTRICTED", "PEER_ID_INVALID"):
+		return ruleErr("发送失败：目标私聊不可用，请检查机器人是否已启动及发送权限")
+	case tgerr.Is(err, "CHAT_FORWARDS_RESTRICTED"):
+		return ruleErr("发送失败：来源限制转发，已跳过")
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return ruleErr("发送结果未确认：请先核对目标私聊")
+	}
+	if wait, ok := tgerr.AsFloodWait(err); ok {
+		return ruleErr("发送失败：Telegram 限流，请等待 %d 秒", int64(wait.Seconds()))
+	}
+	return ruleErr("发送结果未确认：请检查 Telegram 连接和目标私聊")
+}
+
+func deliverRule(ctx context.Context, client TGClient, row Rule, message *TGMessage, text string) (string, error) {
 	if row.Prefix != "" {
 		if text == "" {
-			return false, nil
+			return "", nil
 		}
 		text = row.Prefix + " " + text
 	}
@@ -451,29 +521,35 @@ func deliverRule(ctx context.Context, client TGClient, row Rule, message *TGMess
 	}
 	spoiler := row.Spoiler || message.MediaSpoiler
 	if text == "" && photo == nil {
-		return false, nil
+		return "", nil
 	}
-	limit := 4096
-	if photo != nil {
-		limit = 1024
+	length := utf16Len(text)
+	if length > 4096 {
+		return "", ruleErr("解析失败：展开链接后的文字超过 Telegram 单条发送限制")
 	}
-	if utf16Len(text) > limit {
-		return false, ruleErr("文字超过 Telegram 单条发送限制，未转发")
-	}
-	valid, err := client.ResolveInputUser(ctx, mustAtoi(row.Target))
+	target := mustAtoi(row.Target)
+	valid, err := client.ResolveInputUser(ctx, target)
 	if err != nil || !valid {
-		return false, ruleErr("目标不是可用的私聊")
+		return "", ruleErr("核对目标失败：目标不是可用的私聊")
 	}
-	if photo != nil {
-		if err := client.SendPhoto(ctx, mustAtoi(row.Target), photo, text, spoiler); err != nil {
-			return false, err
+	result := "已转发到私聊"
+	if photo != nil && length <= 1024 {
+		err := client.SendPhoto(ctx, target, photo, text, spoiler)
+		if err == nil {
+			return result, nil
 		}
-		return true, nil
+		// Only retry as text when Telegram explicitly rejected the media.
+		if text == "" || !tgerr.Is(err, "FILE_REFERENCE_EXPIRED", "FILE_REFERENCE_INVALID", "MEDIA_CAPTION_TOO_LONG", "CHAT_SEND_PHOTOS_FORBIDDEN") {
+			return "", deliveryError(err)
+		}
+		result += "（图片发送被拒，已发送文字和链接）"
+	} else if photo != nil {
+		result += "（图片说明过长，已发送文字和链接）"
 	}
-	if err := client.SendText(ctx, mustAtoi(row.Target), text, spoiler && row.Prefix == ""); err != nil {
-		return false, err
+	if err := client.SendText(ctx, target, text, spoiler && row.Prefix == ""); err != nil {
+		return "", deliveryError(err)
 	}
-	return true, nil
+	return result, nil
 }
 
 func mustAtoi(s string) int64 {
@@ -513,10 +589,15 @@ func DispatchRules(ctx context.Context, client TGClient, messages []*TGMessage, 
 	}
 	srcStr := strconv.FormatInt(src, 10)
 	relevant := false
+	numericMatch := false
 	for _, r := range rows {
-		if r.Enabled && (r.Source == srcStr || strings.HasPrefix(r.Source, "@")) {
+		if r.Enabled && r.Source == srcStr {
+			numericMatch = true
 			relevant = true
 			break
+		}
+		if r.Enabled && strings.HasPrefix(r.Source, "@") {
+			relevant = true
 		}
 	}
 	if !relevant {
@@ -526,20 +607,29 @@ func DispatchRules(ctx context.Context, client TGClient, messages []*TGMessage, 
 	if state == nil {
 		state = newRuleState()
 	}
-	if err := state.refresh(ctx, client); err != nil {
-		report(false, "无法核对 Telegram 会话，请检查登录状态")
+	refreshErr := state.refresh(ctx, client)
+	if ctx.Err() != nil {
+		report(false, "核对来源失败：转发已取消或超时")
 		return
 	}
-	state.mu.Lock()
-	entity, found := state.dialogs[src]
-	aliases := state.aliases
-	state.mu.Unlock()
-	if !found || entity.Unavailable || entity.Left || entity.Deactivated || entity.Deleted || entity.Kicked {
-		// Silent return used to hide this: a private chat source whose
-		// dialog is missing from the cache produced no history entry at all.
-		if !found {
-			report(false, "未找到来源会话，请刷新频道列表或重新登录")
+	entity, aliases, err := state.source(first, refreshErr)
+	if err != nil {
+		if !numericMatch && !telegramSessionLost(refreshErr) {
+			// A username rule alone does not make every unknown peer a failure.
+			state.mu.Lock()
+			matched := false
+			for _, rule := range rows {
+				if rule.Enabled && state.aliases[rule.Source] == srcStr {
+					matched = true
+					break
+				}
+			}
+			state.mu.Unlock()
+			if !matched {
+				return
+			}
 		}
+		report(false, err.Error())
 		return
 	}
 	if err := checkCycles(rows, aliases); err != nil {
@@ -579,6 +669,10 @@ func DispatchRules(ctx context.Context, client TGClient, messages []*TGMessage, 
 			continue
 		}
 		label := fmt.Sprintf("规则 %d：", i+1)
+		if refreshErr != nil && first.PrivateSource == nil && strings.HasPrefix(row.Source, "@") {
+			report(false, label+"核对来源失败：会话刷新暂不可用，当前更新缺少用户名")
+			continue
+		}
 		accepted, aerr := ruleAccept(row, text)
 		if aerr != nil {
 			report(false, label+aerr.Error())
@@ -602,18 +696,22 @@ func DispatchRules(ctx context.Context, client TGClient, messages []*TGMessage, 
 		if !state.claim(key) {
 			continue
 		}
+		if ctx.Err() != nil {
+			report(false, label+"转发已取消或超时")
+			return
+		}
 		if protected {
 			report(false, label+"来源限制转发，已跳过")
 			continue
 		}
 		if target != "" {
-			ok, derr := deliverRule(ctx, client, row, message, text)
+			result, derr := deliverRule(ctx, client, row, message, text)
 			if derr != nil {
 				report(false, label+derr.Error())
 				continue
 			}
-			if ok {
-				report(true, label+"已转发到私聊")
+			if result != "" {
+				report(true, label+result)
 			}
 		} else if text != "" {
 			count, serr := submit(text)

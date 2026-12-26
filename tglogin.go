@@ -53,6 +53,8 @@ type LoginState struct {
 	Dialogs        []DialogInfo `json:"dialogs"`
 	ChannelSync    string       `json:"channel_sync,omitempty"`
 	ChannelMessage string       `json:"channel_message,omitempty"`
+	LastSync       int64        `json:"last_sync,omitempty"`
+	LastIncoming   int64        `json:"last_incoming,omitempty"`
 }
 
 type loginSessionStore struct {
@@ -411,9 +413,10 @@ func (l *Login) runFlow(ctx context.Context, done chan struct{}, apiID, apiHash,
 	if updatesFile == "" {
 		updatesFile = filepath.Join(filepath.Dir(getenv("DATABASE", "tasks.db")), "updates.json")
 	}
-	updateStorage := updates.NewFileStorage(updatesFile)
+	updateStorage := &listenerStorage{FileStorage: updates.NewFileStorage(updatesFile)}
 	updateManager := updates.New(updates.Config{
 		Handler:          disp,
+		StopOnApplyError: true,
 		Storage:          updateStorage,
 		AccessHasher:     updateStorage,
 		UserAccessHasher: updateStorage,
@@ -438,23 +441,14 @@ func (l *Login) runFlow(ctx context.Context, done chan struct{}, apiID, apiHash,
 	}
 	appID, _ := strconv.Atoi(apiID)
 	client := telegram.NewClient(appID, apiHash, opts)
-	wrap := newTGClientImpl(client)
+	sessionCtx, cancelSession := context.WithCancel(ctx)
+	defer cancelSession()
+	wrap := newTGClientImpl(sessionCtx, client)
 	l.mu.Lock()
 	l.client = wrap
 	l.mu.Unlock()
 	var selfID atomic.Int64
-	disp.OnNewMessage(func(c context.Context, e tg.Entities, u *tg.UpdateNewMessage) error {
-		if m, ok := u.Message.(*tg.Message); ok {
-			l.incoming(wrap, m, selfID.Load())
-		}
-		return nil
-	})
-	disp.OnNewChannelMessage(func(c context.Context, e tg.Entities, u *tg.UpdateNewChannelMessage) error {
-		if m, ok := u.Message.(*tg.Message); ok {
-			l.incoming(wrap, m, selfID.Load())
-		}
-		return nil
-	})
+	l.registerMessageHandlers(disp, wrap, &selfID)
 	err := client.Run(ctx, func(cc context.Context) error {
 		var user *tg.User
 		var err error
@@ -589,7 +583,7 @@ func (l *Login) runFlow(ctx context.Context, done chan struct{}, apiID, apiHash,
 		if err := l.finishAuthorization(cc, wrap, archive); err != nil {
 			return err
 		}
-		syncErr := l.runChannelSync(cc, wrap, updateManager, user)
+		syncErr := l.runChannelSync(cc, wrap, updateManager, user, updateStorage)
 		l.mu.Lock()
 		doLogout := l.logoutRequested
 		l.mu.Unlock()
@@ -735,9 +729,30 @@ func encodeTelethonString(d *session.Data) string {
 	return "1" + base64.URLEncoding.EncodeToString(buf)
 }
 
-func (l *Login) incoming(wrap *TGClientImpl, m *tg.Message, selfID int64) {
+func (l *Login) registerMessageHandlers(disp tg.UpdateDispatcher, wrap *TGClientImpl, selfID *atomic.Int64) {
+	disp.OnNewMessage(func(c context.Context, e tg.Entities, u *tg.UpdateNewMessage) error {
+		if m, ok := u.Message.(*tg.Message); ok {
+			l.incoming(wrap, m, e, selfID.Load())
+		}
+		return nil
+	})
+	disp.OnNewChannelMessage(func(c context.Context, e tg.Entities, u *tg.UpdateNewChannelMessage) error {
+		if m, ok := u.Message.(*tg.Message); ok {
+			l.incoming(wrap, m, e, selfID.Load())
+		}
+		return nil
+	})
+}
+
+// The initial difference can deliver messages before its first checkpoint.
+func (l *Login) acceptingMessages(wrap *TGClientImpl) bool {
+	return l.client == wrap && l.state.Phase == "ready" &&
+		(l.state.ChannelSync == channelSyncReady || l.state.ChannelSync == channelSyncChecking)
+}
+
+func (l *Login) incoming(wrap *TGClientImpl, m *tg.Message, entities tg.Entities, selfID int64) {
 	l.mu.Lock()
-	if l.client != wrap || l.state.Phase != "ready" || l.state.ChannelSync != channelSyncReady {
+	if !l.acceptingMessages(wrap) {
 		l.mu.Unlock()
 		return
 	}
@@ -746,8 +761,19 @@ func (l *Login) incoming(wrap *TGClientImpl, m *tg.Message, selfID int64) {
 		return
 	}
 	mm := tgMessageFromGotd(m)
-	if mm.SenderID == selfID {
+	if mm.SenderID == selfID || mm.ChatID == selfID {
 		return
+	}
+	l.mu.Lock()
+	if l.acceptingMessages(wrap) {
+		l.state.LastIncoming = time.Now().Unix()
+	}
+	l.mu.Unlock()
+	if mm.ChatID > 0 {
+		if user, ok := entities.Users[mm.ChatID]; ok && !user.Min {
+			dialog := privateDialog(user)
+			mm.PrivateSource = &dialog
+		}
 	}
 	if m.GroupedID == 0 {
 		l.deliver(wrap, []*TGMessage{mm})
@@ -755,7 +781,7 @@ func (l *Login) incoming(wrap *TGClientImpl, m *tg.Message, selfID int64) {
 	}
 	// Album: collect messages sharing grouped_id briefly.
 	albumMu.Lock()
-	key := fmt.Sprintf("%d:%d", mm.ChatID, m.GroupedID)
+	key := fmt.Sprintf("%p:%d:%d", wrap, mm.ChatID, m.GroupedID)
 	albumBuf[key] = append(albumBuf[key], mm)
 	if albumBuf[key] != nil && len(albumBuf[key]) == 1 {
 		time.AfterFunc(600*time.Millisecond, func() {
@@ -776,7 +802,7 @@ var albumBuf = map[string][]*TGMessage{}
 
 func (l *Login) deliver(wrap *TGClientImpl, msgs []*TGMessage) {
 	l.mu.Lock()
-	if l.client != wrap || l.state.Phase != "ready" || l.state.ChannelSync != channelSyncReady {
+	if !l.acceptingMessages(wrap) {
 		l.mu.Unlock()
 		return
 	}

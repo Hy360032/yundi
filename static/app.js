@@ -4,7 +4,7 @@ const el = id => document.getElementById(id);
 const services = {drive:'115 网盘', bot:'Telegram Bot'};
 const kinds = {share:'分享转存', magnet:'磁力下载', ed2k:'ED2K 下载', forward:'消息转发'};
 const states = {pending:'处理中', success:'成功', failed:'失败'};
-const sources = {web:'工作台', bot:'机器人', channel:'频道'};
+const sources = {web:'工作台', bot:'机器人', channel:'频道', private:'私聊'};
 const localTime = new Intl.DateTimeFormat('zh-CN', {
   year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'
 });
@@ -328,8 +328,11 @@ function renderTelegramStatus(tg = {}) {
   const listening = accountReady && channelReady && !!tg.enabled;
   const authBroken = tg.phase === 'error';
   const accountText = accountReady ? '已登录' : authBroken || tg.saved ? '会话异常' : '未登录';
-  const accountTone = listening || accountReady ? 'success' : authBroken || tg.saved ? 'error' : 'neutral';
-  paintState(el('tgState'), accountText, accountTone);
+  const accountTone = accountReady ? 'success' : authBroken || tg.saved ? 'error' : 'neutral';
+  const retrying = tg.channel_sync === 'retrying';
+  const checking = tg.channel_sync === 'checking';
+  const monitorText = retrying ? '恢复中' : checking ? '核对中' : listening ? '监听中' : accountText;
+  paintState(el('tgState'), monitorText, retrying || checking ? 'warning' : accountTone);
   paintState(el('tgSettingState'), accountText, accountTone);
   el('tgName').textContent = tg.account || '—';
   el('tgManage').textContent = authBroken || (!accountReady && tg.saved) ? '重新登录' : accountReady ? '管理' : '登录';
@@ -344,12 +347,14 @@ function renderTelegramStatus(tg = {}) {
   const channelSync = tg.channel_sync;
   const channelText = channelSync === 'syncing' ? (tg.channel_message || '频道同步中，完成后即可启用监听') :
     channelSync === 'retrying' ? (tg.channel_message || '频道同步暂不可用，后台正在重试') :
-    channelSync === 'ready' ? '频道已就绪，可启用监听' :
+    channelSync === 'ready' ? (tg.last_sync ? '最近同步 ' + new Date(tg.last_sync * 1000).toLocaleString('zh-CN') : '正在核对个人号更新') :
     accountReady ? (tg.channel_message || '账号已登录') : '登录个人账号后可同步频道';
   el('tgChannelStatus').textContent = channelText;
-  el('tgChannelStatus').dataset.tone = channelSync === 'ready' ? 'success' : channelSync === 'retrying' ? 'warning' : 'neutral';
+  el('tgChannelStatus').dataset.tone = channelSync === 'ready' ? 'success' : retrying || checking ? 'warning' : 'neutral';
   el('tgMessage').textContent = accountReady && tg.channel_sync && tg.channel_sync !== 'ready' ? (tg.channel_message || channelText) : '';
-  el('tgStatus').textContent = listening ? '正在监听已启用的频道规则' : channelSync === 'syncing' ? '账号已登录，等待频道同步完成' : channelSync === 'retrying' ? '账号已登录，频道同步将在后台重试' : accountReady ? '账号已登录，监听已关闭' : '登录个人账号后可监听频道';
+  el('tgStatus').textContent = listening ? (tg.last_incoming ? '个人号最近收信 ' + new Date(tg.last_incoming * 1000).toLocaleString('zh-CN') : '本次登录后还未收到新消息') : channelSync === 'syncing' || checking ? '账号已登录，等待同步完成' : retrying ? '账号已登录，正在恢复监听' : accountReady ? '账号已登录，监听已关闭' : '登录个人账号后可监听消息';
+  el('tgResult').textContent = listening && tg.status ? tg.status : '';
+  el('tgResult').hidden = !el('tgResult').textContent;
   el('tgError').textContent = authBroken && !tg.saved ? tg.message || '读取个人账号会话失败，请重试。' : '';
   el('tgError').hidden = !el('tgError').textContent;
   return {accountReady, channelReady, listening};
@@ -390,7 +395,7 @@ function render() {
   const botLive = !!state.bot && /正在监听|^监听中$/.test(state.status || '');
   el('driveSummary').textContent = state.drive || '—';
   el('botSummary').textContent = state.bot || '—';
-  el('tgSummary').textContent = state.tg?.account || '—';
+  el('tgSummary').textContent = state.tg?.last_sync ? '同步 ' + new Date(state.tg.last_sync * 1000).toLocaleTimeString('zh-CN') : state.tg?.account || '—';
   el('defaultFolder').textContent = state.folder || '—';
   const proxy = state.proxy || {};
   const proxyOff = proxy.mode === 'direct' || (proxy.mode === 'default' && !proxy.address);

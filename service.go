@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const AppVersion = "1.0.6"
+const AppVersion = "1.0.7"
 
 var appCommit = ""
 
@@ -412,6 +412,8 @@ type MonitorState struct {
 	Dialogs        []DialogInfo `json:"dialogs"`
 	ChannelSync    string       `json:"channel_sync,omitempty"`
 	ChannelMessage string       `json:"channel_message,omitempty"`
+	LastSync       int64        `json:"last_sync,omitempty"`
+	LastIncoming   int64        `json:"last_incoming,omitempty"`
 	Enabled        bool         `json:"enabled"`
 	Rules          []Rule       `json:"rules"`
 	Status         string       `json:"status"`
@@ -437,6 +439,7 @@ func (s *Service) Monitor() MonitorState {
 	}
 	return MonitorState{Phase: info.Phase, Message: info.Message, Account: info.Account, QR: info.QR, Dialogs: info.Dialogs,
 		ChannelSync: info.ChannelSync, ChannelMessage: info.ChannelMessage,
+		LastSync: info.LastSync, LastIncoming: info.LastIncoming,
 		Enabled: en, Rules: rules, Status: status, Persistent: persistent, Saved: saved, Bot: bot, Owner: owner}
 }
 
@@ -465,12 +468,12 @@ func (s *Service) resolveRules(rules []Rule) ([]Rule, error) {
 	return ValidateRules(out)
 }
 
-func (s *Service) report(ok bool, message string) {
+func (s *Service) report(source string, ok bool, message string) {
 	s.mu.Lock()
 	s.monitorStatus = message
 	s.mu.Unlock()
-	res, err := s.db.Exec(`INSERT INTO history(kind,source,state,message) VALUES('forward','channel',?,?)`,
-		map[bool]string{true: "success", false: "failed"}[ok], message)
+	res, err := s.db.Exec(`INSERT INTO history(kind,source,state,message) VALUES('forward',?,?,?)`,
+		source, map[bool]string{true: "success", false: "failed"}[ok], message)
 	if err == nil {
 		if id, e := res.LastInsertId(); e == nil {
 			_, _ = s.db.Exec(`DELETE FROM history WHERE id <= ? AND state != 'pending'`, id-500)
@@ -479,10 +482,17 @@ func (s *Service) report(ok bool, message string) {
 }
 
 func (s *Service) SubmitChannel(ctx context.Context, text string) (int, error) {
+	return s.submitFromTelegram(ctx, text, "channel")
+}
+
+func (s *Service) submitFromTelegram(ctx context.Context, text, source string) (int, error) {
 	s.mu.RLock()
 	drive := s.drive
 	s.mu.RUnlock()
 	links, warning := ResolveLinks(text, s.telegramProxy())
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	s.mu.RLock()
 	still := s.drive == drive
 	s.mu.RUnlock()
@@ -490,7 +500,7 @@ func (s *Service) SubmitChannel(ctx context.Context, text string) (int, error) {
 		return 0, &RuleError{Msg: "解析期间 115 连接已变更，请重新提交"}
 	}
 	if warning != "" {
-		s.report(false, warning)
+		s.report(source, false, warning)
 		if len(links) == 0 {
 			return 0, nil
 		}
@@ -505,16 +515,16 @@ func (s *Service) SubmitChannel(ctx context.Context, text string) (int, error) {
 	hasDrive := s.drive != nil
 	s.mu.RUnlock()
 	if !hasDrive {
-		return 0, &RuleError{Msg: "频道消息含链接，请先连接 115 网盘"}
+		return 0, &RuleError{Msg: "消息含链接，请先连接 115 网盘"}
 	}
 	if len(links) > 30 || len(s.queue)+len(links) > cap(s.queue) {
-		return 0, &RuleError{Msg: "频道链接过多或队列繁忙，未提交"}
+		return 0, &RuleError{Msg: "链接过多或队列繁忙，未提交"}
 	}
 	for _, link := range links {
-		s.enqueue(link, "channel")
+		s.enqueue(link, source)
 	}
 	s.mu.Lock()
-	s.monitorStatus = fmt.Sprintf("已从频道加入 %d 条链接", len(links))
+	s.monitorStatus = fmt.Sprintf("已加入 %d 条链接", len(links))
 	s.mu.Unlock()
 	return len(links), nil
 }
@@ -530,13 +540,24 @@ func (s *Service) onMessages(client *TGClientImpl, messages []*TGMessage) {
 	if !enabled {
 		return
 	}
+	source := "channel"
+	if messages[0].ChatID > 0 {
+		source = "private"
+	}
 	// Never call GetDialogs/refresh on the update handler goroutine: a
 	// 30s dialog timeout there would stall updates.Manager's loop and stop
 	// every later update, including private chats.
+	botID := s.ownBot()
 	go func() {
-		submit := func(text string) (int, error) { return s.SubmitChannel(context.Background(), text) }
-		report := func(ok bool, message string) { s.report(ok, message) }
-		DispatchRules(context.Background(), client, messages, rules, submit, report, s.ownBot())
+		ctx, cancel := context.WithTimeout(client.sessionCtx, 60*time.Second)
+		defer cancel()
+		submit := func(text string) (int, error) { return s.submitFromTelegram(ctx, text, source) }
+		report := func(ok bool, message string) {
+			if client.sessionCtx.Err() == nil && client == s.tg.Client() {
+				s.report(source, ok, message)
+			}
+		}
+		DispatchRules(ctx, client, messages, rules, submit, report, botID)
 	}()
 }
 

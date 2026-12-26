@@ -15,8 +15,9 @@ import (
 
 // TGClientImpl wraps a gotd client with the small surface the relay needs.
 type TGClientImpl struct {
-	cl  *telegram.Client
-	api *tg.Client
+	cl         *telegram.Client
+	api        *tg.Client
+	sessionCtx context.Context
 
 	mu      sync.Mutex
 	peers   map[int64]tg.InputPeerClass
@@ -24,8 +25,8 @@ type TGClientImpl struct {
 	rs      *RuleState
 }
 
-func newTGClientImpl(cl *telegram.Client) *TGClientImpl {
-	return &TGClientImpl{cl: cl, api: cl.API(), peers: map[int64]tg.InputPeerClass{}, rs: newRuleState()}
+func newTGClientImpl(ctx context.Context, cl *telegram.Client) *TGClientImpl {
+	return &TGClientImpl{cl: cl, api: cl.API(), sessionCtx: ctx, peers: map[int64]tg.InputPeerClass{}, rs: newRuleState()}
 }
 
 func (c *TGClientImpl) RuleState() *RuleState { return c.rs }
@@ -82,9 +83,8 @@ func (c *TGClientImpl) collectDialogs(ctx context.Context, query qdialogs.Query)
 		switch p := d.Peer.(type) {
 		case *tg.PeerUser:
 			if u, ok := e.Entities.User(p.UserID); ok {
-				info.Name = displayNameUser(u)
-				info.Username = u.Username
-				info.Left = u.Deleted
+				info = privateDialog(u)
+				info.Pts = d.Pts
 			}
 		case *tg.PeerChat:
 			if ch, ok := e.Entities.Chat(p.ChatID); ok {
@@ -133,6 +133,16 @@ func (c *TGClientImpl) collectDialogs(ctx context.Context, query qdialogs.Query)
 	c.dialogs = out
 	c.mu.Unlock()
 	return out, nil
+}
+
+func privateDialog(u *tg.User) TGDialog {
+	info := TGDialog{ID: u.ID, Name: displayNameUser(u), Username: u.Username, Left: u.Deleted}
+	for _, username := range u.Usernames {
+		if username.Active {
+			info.Usernames = append(info.Usernames, username.Username)
+		}
+	}
+	return info
 }
 
 func displayNameUser(u *tg.User) string {
